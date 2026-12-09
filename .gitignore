@@ -9,6 +9,7 @@ dist/
 build/
 client/dist/
 server/dist/
+*.tsbuildinfo
 coverage/
 playwright-report/
 test-results/
