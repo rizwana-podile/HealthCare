@@ -1,0 +1,27 @@
+{
+  "name": "healthcare-management-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Enterprise Full-Stack Healthcare Management System (MERN + TypeScript)",
+  "scripts": {
+    "install:all": "npm install --prefix server && npm install --prefix client",
+    "dev": "concurrently -n SERVER,CLIENT -c blue,cyan \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
+    "dev:server": "npm run dev --prefix server",
+    "dev:client": "npm run dev --prefix client",
+    "build": "npm run build --prefix server && npm run build --prefix client",
+    "lint": "npm run lint --prefix server && npm run lint --prefix client",
+    "typecheck": "npm run typecheck --prefix server && npm run typecheck --prefix client",
+    "test": "npm run test --prefix server && npm run test --prefix client",
+    "test:server": "npm run test --prefix server",
+    "test:client": "npm run test --prefix client",
+    "test:e2e": "playwright test",
+    "seed": "npm run seed --prefix server",
+    "format": "prettier --write \"client/src/**/*.{ts,tsx,css}\" \"server/src/**/*.ts\" \"e2e/**/*.ts\"",
+    "audit:deps": "npm audit --prefix server --audit-level=high && npm audit --prefix client --audit-level=high"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.50.1",
+    "concurrently": "^9.1.2",
+    "prettier": "^3.5.1"
+  }
+}
