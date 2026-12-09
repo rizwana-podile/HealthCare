@@ -24,6 +24,9 @@ export function AdmissionsPage() {
   const [loading, setLoading] = useState(true);
 
   const [admitModal, setAdmitModal] = useState(false);
+  const [transferItem, setTransferItem] = useState<any>(null);
+  const [targetBedId, setTargetBedId] = useState('');
+  const [transferReason, setTransferReason] = useState('');
   const [dischargeItem, setDischargeItem] = useState<any>(null);
   const [dischargeSummary, setDischargeSummary] = useState('');
 
@@ -100,6 +103,23 @@ export function AdmissionsPage() {
     }
   };
 
+  const handleTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!transferItem || !targetBedId) return;
+    try {
+      await api.post(`/admissions/${transferItem._id}/transfer`, {
+        targetBedId,
+        reason: transferReason,
+      });
+      showToast('Patient transferred to selected bed', 'success');
+      setTransferItem(null);
+      setTransferReason('');
+      loadData();
+    } catch (err) {
+      showToast(getApiErrorMessage(err), 'error');
+    }
+  };
+
   const availableBeds = beds.filter((b) => b.status === 'Available');
 
   return (
@@ -148,6 +168,18 @@ export function AdmissionsPage() {
                     >
                       <Download className="h-3.5 w-3.5" /> Summary PDF
                     </Button>
+                    {canDischarge && r.status !== 'Discharged' && availableBeds.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setTransferItem(r);
+                          setTargetBedId(availableBeds[0]?._id || '');
+                        }}
+                      >
+                        Transfer
+                      </Button>
+                    )}
                     {canDischarge && r.status !== 'Discharged' && (
                       <Button size="sm" variant="secondary" onClick={() => setDischargeItem(r)}>
                         <LogOut className="h-3.5 w-3.5" /> Discharge
@@ -212,6 +244,34 @@ export function AdmissionsPage() {
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setAdmitModal(false)}>Cancel</Button>
             <Button type="submit">Confirm Admission</Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(transferItem)}
+        onClose={() => setTransferItem(null)}
+        title={`Transfer Bed — ${transferItem?.admissionNumber || ''}`}
+      >
+        <form onSubmit={handleTransfer} className="space-y-3">
+          <Select
+            label="Target Available Bed"
+            value={targetBedId}
+            onChange={(e) => setTargetBedId(e.target.value)}
+            options={availableBeds.map((b) => ({
+              value: b._id,
+              label: `${b.bedNumber} (${b.wardId?.name} - Room ${b.roomId?.roomNumber})`,
+            }))}
+          />
+          <Textarea
+            label="Transfer Reason"
+            required
+            value={transferReason}
+            onChange={(e) => setTransferReason(e.target.value)}
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setTransferItem(null)}>Cancel</Button>
+            <Button type="submit">Confirm Transfer</Button>
           </div>
         </form>
       </Modal>

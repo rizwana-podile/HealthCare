@@ -85,7 +85,7 @@ router.patch(
     const staff = await Staff.findByIdAndUpdate(
       req.params.id,
       { $set: req.body },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     );
     if (!staff) throw new NotFoundError('Staff member');
     await recordAuditLog({
@@ -203,7 +203,7 @@ router.post(
           markedBy: req.user!.id,
         },
       },
-      { new: true, upsert: true },
+      { returnDocument: 'after', upsert: true },
     );
 
     return sendCreated(res, record, 'Attendance recorded');
@@ -279,7 +279,7 @@ router.patch(
           reviewedAt: new Date(),
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
     if (!leave) throw new NotFoundError('Leave request');
     return sendSuccess(res, leave, 'Leave request reviewed');

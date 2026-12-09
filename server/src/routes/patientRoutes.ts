@@ -234,10 +234,32 @@ router.put(
           updatedBy: req.user!.id,
         },
       },
-      { new: true, upsert: true },
+      { returnDocument: 'after', upsert: true },
     );
 
     return sendSuccess(res, history, 'Medical history updated');
+  }),
+);
+
+router.delete(
+  '/:id',
+  authorize(...ADMIN_ROLES),
+  requireValidObjectId(),
+  asyncHandler(async (req, res) => {
+    const patient = await Patient.findByIdAndUpdate(
+      req.params.id,
+      { $set: { isActive: false } },
+      { returnDocument: 'after' },
+    );
+    if (!patient) throw new NotFoundError('Patient');
+    await User.findByIdAndUpdate(patient.userId, { $set: { isActive: false } });
+    await recordAuditLog({
+      req,
+      action: 'DEACTIVATE_PATIENT',
+      resourceType: 'Patient',
+      resourceId: patient._id.toString(),
+    });
+    return sendSuccess(res, patient, 'Patient safely deactivated');
   }),
 );
 

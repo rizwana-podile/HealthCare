@@ -401,4 +401,97 @@ describe('CarePulse Healthcare Management API — Integration & Security Suite',
     expect(csvRes.status).toBe(200);
     expect(csvRes.text).toContain('totalPatients');
   });
+
+  it('detects refresh token reuse, rejects spoofed file signatures, enforces PDF RBAC, and strips NoSQL operators', async () => {
+    // 1. Refresh token reuse detection
+    const auth1 = await loginAs('patient2@carepulse.local');
+    const rotated = await request(app)
+      .post('/api/auth/refresh')
+      .send({ refreshToken: auth1.refreshToken });
+    expect(rotated.status).toBe(200);
+
+    // Reusing the OLD refresh token must detect reuse and revoke the session
+    const reuseAttempt = await request(app)
+      .post('/api/auth/refresh')
+      .send({ refreshToken: auth1.refreshToken });
+    expect(reuseAttempt.status).toBe(401);
+
+    // Subsequent access with the compromised session's access token must also fail
+    const afterRevoke = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${rotated.body.data.accessToken}`);
+    expect(afterRevoke.status).toBe(401);
+
+    // 2. Spoofed file signature rejection (binary executable header disguised as image/png)
+    const pAuth = await loginAs('patient@carepulse.local');
+    const spoofPath = path.resolve(process.cwd(), 'uploads/spoof.png');
+    fs.writeFileSync(spoofPath, Buffer.from([0x4d, 0x5a, 0x90, 0x00, 0x03, 0x00]));
+    const spoofUpload = await request(app)
+      .post('/api/documents/upload')
+      .set('Authorization', `Bearer ${pAuth.accessToken}`)
+      .field('category', 'medical_record')
+      .attach('file', spoofPath);
+    expect(spoofUpload.status).toBe(400);
+    if (fs.existsSync(spoofPath)) fs.unlinkSync(spoofPath);
+
+    // 3. PDF RBAC isolation across roles
+    const billingAuth = await loginAs('billing@carepulse.local');
+    const labTechAuth = await loginAs('labtech@carepulse.local');
+    const doctorAuth = await loginAs('doctor@carepulse.local');
+
+    const rxList = await request(app)
+      .get('/api/prescriptions')
+      .set('Authorization', `Bearer ${doctorAuth.accessToken}`);
+    const rxId = rxList.body.data[0]._id;
+    const billingRxPdf = await request(app)
+      .get(`/api/prescriptions/${rxId}/pdf`)
+      .set('Authorization', `Bearer ${billingAuth.accessToken}`);
+    expect(billingRxPdf.status).toBe(403);
+
+    const invList = await request(app)
+      .get('/api/billing/invoices')
+      .set('Authorization', `Bearer ${billingAuth.accessToken}`);
+    const invId = invList.body.data[0]._id;
+    const labInvPdf = await request(app)
+      .get(`/api/billing/invoices/${invId}/pdf`)
+      .set('Authorization', `Bearer ${labTechAuth.accessToken}`);
+    expect(labInvPdf.status).toBe(403);
+
+    // 4. NoSQL injection key stripping in login request body
+    const sqliLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email: { $ne: '' }, password: { $gt: '' } });
+    expect(sqliLogin.status).toBe(400);
+  });
+
+  it('verifies all nine role login workflows and role-boundary enforcement', async () => {
+    const roleChecks = [
+      { email: 'superadmin@carepulse.local', role: 'super_admin', okEndpoint: '/api/audit-logs', denyEndpoint: null },
+      { email: 'admin@carepulse.local', role: 'hospital_admin', okEndpoint: '/api/users', denyEndpoint: null },
+      { email: 'doctor@carepulse.local', role: 'doctor', okEndpoint: '/api/doctors/me/patients', denyEndpoint: '/api/users' },
+      { email: 'nurse@carepulse.local', role: 'nurse', okEndpoint: '/api/staff/me', denyEndpoint: '/api/audit-logs' },
+      { email: 'receptionist@carepulse.local', role: 'receptionist', okEndpoint: '/api/patients', denyEndpoint: '/api/users' },
+      { email: 'patient@carepulse.local', role: 'patient', okEndpoint: '/api/patients/me', denyEndpoint: '/api/patients' },
+      { email: 'labtech@carepulse.local', role: 'lab_tech', okEndpoint: '/api/laboratory/orders', denyEndpoint: '/api/billing/invoices' },
+      { email: 'pharmacist@carepulse.local', role: 'pharmacist', okEndpoint: '/api/pharmacy/inventory', denyEndpoint: '/api/audit-logs' },
+      { email: 'billing@carepulse.local', role: 'billing_staff', okEndpoint: '/api/billing/invoices', denyEndpoint: '/api/medical-records' },
+    ];
+
+    for (const check of roleChecks) {
+      const auth = await loginAs(check.email);
+      expect(auth.user.role).toBe(check.role);
+
+      const allowed = await request(app)
+        .get(check.okEndpoint)
+        .set('Authorization', `Bearer ${auth.accessToken}`);
+      expect(allowed.status).toBe(200);
+
+      if (check.denyEndpoint) {
+        const denied = await request(app)
+          .get(check.denyEndpoint)
+          .set('Authorization', `Bearer ${auth.accessToken}`);
+        expect(denied.status).toBe(403);
+      }
+    }
+  });
 });

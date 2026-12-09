@@ -120,4 +120,30 @@ router.get(
   }),
 );
 
+router.patch(
+  '/:id',
+  authorize(ROLES.DOCTOR, ...ADMIN_ROLES),
+  requireValidObjectId(),
+  asyncHandler(async (req, res) => {
+    const record = await MedicalRecord.findById(req.params.id);
+    if (!record) throw new NotFoundError('Medical record');
+
+    if (req.user!.role === ROLES.DOCTOR) {
+      const doc = await getDoctorProfileForUser(req.user!.id);
+      if (record.doctorId.toString() !== doc._id.toString()) {
+        throw new ForbiddenError('Doctors may only update consultation records they created');
+      }
+    }
+
+    const fields = ['diagnosis', 'icdCode', 'treatmentPlan', 'consultationNotes', 'followUpDate', 'vitals'];
+    for (const f of fields) {
+      if (req.body[f] !== undefined) {
+        (record as any)[f] = req.body[f];
+      }
+    }
+    await record.save();
+    return sendSuccess(res, record, 'Medical record updated');
+  }),
+);
+
 export default router;

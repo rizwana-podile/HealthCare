@@ -241,10 +241,28 @@ export async function refresh(req: Request, res: Response) {
 
   const incomingHash = hashToken(incomingToken);
   const sessionIdx = user.sessions.findIndex(
-    (s) => s.sessionId === decoded.sessionId && s.tokenHash === incomingHash && s.expiresAt > new Date(),
+    (s) => s.sessionId === decoded.sessionId && s.expiresAt > new Date(),
   );
+
   if (sessionIdx === -1) {
     throw new UnauthorizedError('Refresh session is invalid or has been revoked');
+  }
+
+  // Refresh token reuse detection: if token hash mismatches an active session, revoke the session immediately
+  if (user.sessions[sessionIdx].tokenHash !== incomingHash) {
+    user.sessions.splice(sessionIdx, 1);
+    await user.save();
+    await recordAuditLog({
+      req,
+      actorId: user._id.toString(),
+      actorEmail: user.email,
+      actorRole: user.role,
+      action: 'REFRESH_TOKEN_REUSE_DETECTED',
+      resourceType: 'User',
+      resourceId: user._id.toString(),
+      statusCode: 401,
+    });
+    throw new UnauthorizedError('Refresh token reuse detected. Session has been revoked.');
   }
 
   const newAccessToken = signAccessToken({
@@ -294,6 +312,21 @@ export async function logout(req: Request, res: Response) {
   return sendSuccess(res, null, 'Logged out successfully');
 }
 
+export async function logoutAll(req: Request, res: Response) {
+  if (req.user) {
+    await User.updateOne({ _id: req.user.id }, { $set: { sessions: [] } });
+    await recordAuditLog({
+      req,
+      action: 'USER_LOGOUT_ALL_SESSIONS',
+      resourceType: 'User',
+      resourceId: req.user.id,
+      statusCode: 200,
+    });
+  }
+  res.clearCookie('refreshToken', { path: '/api/auth' });
+  return sendSuccess(res, null, 'All active sessions revoked');
+}
+
 export async function getMe(req: Request, res: Response) {
   const user = await User.findById(req.user!.id);
   if (!user) throw new UnauthorizedError('User not found');
@@ -309,7 +342,11 @@ export async function updateMyProfile(req: Request, res: Response) {
     updates.notificationPreferences = req.body.notificationPreferences;
   }
 
-  const user = await User.findByIdAndUpdate(req.user!.id, { $set: updates }, { new: true });
+  const user = await User.findByIdAndUpdate(
+    req.user!.id,
+    { $set: updates },
+    { returnDocument: 'after' },
+  );
   return sendSuccess(res, buildSafeUser(user), 'Profile updated');
 }
 

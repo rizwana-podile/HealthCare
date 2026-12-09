@@ -93,7 +93,7 @@ router.patch(
     const dept = await Department.findByIdAndUpdate(
       req.params.id,
       { $set: req.body },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     );
     if (!dept) throw new NotFoundError('Department');
 
@@ -116,7 +116,7 @@ router.delete(
     const dept = await Department.findByIdAndUpdate(
       req.params.id,
       { $set: { isActive: false } },
-      { new: true },
+      { returnDocument: 'after' },
     );
     if (!dept) throw new NotFoundError('Department');
 

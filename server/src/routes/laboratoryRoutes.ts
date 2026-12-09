@@ -41,6 +41,36 @@ router.post(
   }),
 );
 
+router.patch(
+  '/tests/:id',
+  authorize(...ADMIN_ROLES, ROLES.LAB_TECH),
+  requireValidObjectId(),
+  asyncHandler(async (req, res) => {
+    const test = await LaboratoryTest.findByIdAndUpdate(
+      req.params.id,
+      { $set: req.body },
+      { returnDocument: 'after', runValidators: true },
+    );
+    if (!test) throw new NotFoundError('Laboratory test');
+    return sendSuccess(res, test, 'Laboratory test updated');
+  }),
+);
+
+router.delete(
+  '/tests/:id',
+  authorize(...ADMIN_ROLES),
+  requireValidObjectId(),
+  asyncHandler(async (req, res) => {
+    const test = await LaboratoryTest.findByIdAndUpdate(
+      req.params.id,
+      { $set: { isActive: false } },
+      { returnDocument: 'after' },
+    );
+    if (!test) throw new NotFoundError('Laboratory test');
+    return sendSuccess(res, test, 'Laboratory test deactivated');
+  }),
+);
+
 // Lab Orders
 router.get(
   '/orders',
@@ -215,6 +245,13 @@ router.get(
       if ((order.patientId as any)._id.toString() !== self._id.toString()) {
         throw new ForbiddenError('Access denied to lab report');
       }
+    } else if (req.user!.role === ROLES.DOCTOR) {
+      const doc = await getDoctorProfileForUser(req.user!.id);
+      if (order.doctorId && order.doctorId.toString() !== doc._id.toString()) {
+        throw new ForbiddenError('Doctors can only download lab reports for their own orders');
+      }
+    } else if (![...ADMIN_ROLES, ROLES.LAB_TECH, ROLES.NURSE].includes(req.user!.role)) {
+      throw new ForbiddenError('Role cannot download laboratory reports');
     }
 
     const result = await LaboratoryResult.findOne({ orderId: order._id }).lean();

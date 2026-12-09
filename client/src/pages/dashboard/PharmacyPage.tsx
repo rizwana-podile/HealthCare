@@ -22,6 +22,7 @@ export function PharmacyPage() {
     expiredCount: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
   const [medModal, setMedModal] = useState(false);
   const [batchModal, setBatchModal] = useState(false);
 
@@ -51,7 +52,7 @@ export function PharmacyPage() {
     setLoading(true);
     try {
       const [medsRes, invRes] = await Promise.all([
-        api.get('/pharmacy/medicines?limit=50'),
+        api.get('/pharmacy/medicines', { params: { search, limit: 50 } }),
         api.get('/pharmacy/inventory'),
       ]);
       const medList = medsRes.data.data || [];
@@ -69,7 +70,17 @@ export function PharmacyPage() {
   useEffect(() => {
     loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [search]);
+
+  const deactivateMedicine = async (id: string) => {
+    try {
+      await api.delete(`/pharmacy/medicines/${id}`);
+      showToast('Medicine deactivated from catalog', 'success');
+      loadData();
+    } catch (err) {
+      showToast(getApiErrorMessage(err), 'error');
+    }
+  };
 
   const addMedicine = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -122,16 +133,25 @@ export function PharmacyPage() {
         <Card
           title="Medicine Catalog"
           actions={
-            canManage && (
-              <div className="flex gap-2">
-                <Button size="sm" variant="secondary" onClick={() => setBatchModal(true)}>
-                  <PackagePlus className="h-4 w-4" /> Add Stock Batch
-                </Button>
-                <Button size="sm" onClick={() => setMedModal(true)}>
-                  <Pill className="h-4 w-4" /> Add Medicine
-                </Button>
-              </div>
-            )
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                placeholder="Search medicine..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
+              />
+              {canManage && (
+                <>
+                  <Button size="sm" variant="secondary" onClick={() => setBatchModal(true)}>
+                    <PackagePlus className="h-4 w-4" /> Add Stock Batch
+                  </Button>
+                  <Button size="sm" onClick={() => setMedModal(true)}>
+                    <Pill className="h-4 w-4" /> Add Medicine
+                  </Button>
+                </>
+              )}
+            </div>
           }
         >
           <DataTable
@@ -145,6 +165,19 @@ export function PharmacyPage() {
               { key: 'price', header: 'Unit Price', render: (r) => `$${Number(r.unitPrice).toFixed(2)}` },
               { key: 'stock', header: 'Available Stock', render: (r) => `${r.totalStock ?? 0} units` },
               { key: 'status', header: 'Alert', render: (r) => <StatusBadge status={r.isLowStock ? 'Low Stock' : 'Available'} /> },
+              ...(canManage
+                ? [
+                    {
+                      key: 'act',
+                      header: 'Action',
+                      render: (r: any) => (
+                        <Button size="sm" variant="outline" onClick={() => deactivateMedicine(r._id)}>
+                          Deactivate
+                        </Button>
+                      ),
+                    },
+                  ]
+                : []),
             ]}
           />
         </Card>

@@ -29,7 +29,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
       success: false,
       code: 'VALIDATION_ERROR',
       message: 'Input validation failed',
-      details: err.errors.map((issue) => ({
+      details: err.issues.map((issue) => ({
         path: issue.path.join('.'),
         message: issue.message,
       })),

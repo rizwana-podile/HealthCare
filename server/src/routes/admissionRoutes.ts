@@ -93,6 +93,25 @@ router.post(
   }),
 );
 
+router.patch(
+  '/beds/:id',
+  authorize(...ADMIN_ROLES, ROLES.NURSE),
+  requireValidObjectId(),
+  asyncHandler(async (req, res) => {
+    const bed = await Bed.findById(req.params.id);
+    if (!bed) throw new NotFoundError('Bed');
+    if (bed.status === 'Occupied' && req.body.status && req.body.status !== 'Occupied') {
+      throw new ConflictError('Cannot change status of an occupied bed; discharge or transfer patient first');
+    }
+    if (req.body.status) bed.status = req.body.status;
+    if (typeof req.body.isActive === 'boolean' && ADMIN_ROLES.includes(req.user!.role)) {
+      bed.isActive = req.body.isActive;
+    }
+    await bed.save();
+    return sendSuccess(res, bed, 'Bed updated');
+  }),
+);
+
 // List admissions
 router.get(
   '/',
@@ -143,7 +162,7 @@ router.post(
     const allocatedBed = await Bed.findOneAndUpdate(
       { _id: req.body.bedId, status: 'Available', isActive: true },
       { $set: { status: 'Occupied' } },
-      { new: true },
+      { returnDocument: 'after' },
     );
     if (!allocatedBed) {
       throw new ConflictError('Selected bed is not available for allocation');
@@ -197,7 +216,7 @@ router.post(
     const targetBed = await Bed.findOneAndUpdate(
       { _id: req.body.targetBedId, status: 'Available', isActive: true },
       { $set: { status: 'Occupied', currentAdmissionId: admission._id } },
-      { new: true },
+      { returnDocument: 'after' },
     );
     if (!targetBed) {
       throw new ConflictError('Target bed is occupied or unavailable');
@@ -288,6 +307,12 @@ router.get(
       if ((admission.patientId as any)._id.toString() !== self._id.toString()) {
         throw new ForbiddenError('Access denied');
       }
+    } else if (
+      ![...ADMIN_ROLES, ROLES.DOCTOR, ROLES.NURSE, ROLES.RECEPTIONIST, ROLES.BILLING_STAFF].includes(
+        req.user!.role,
+      )
+    ) {
+      throw new ForbiddenError('Role cannot download discharge summaries');
     }
 
     const patientUser = (admission.patientId as any)?.userId;

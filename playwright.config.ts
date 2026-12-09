@@ -15,16 +15,16 @@ export default defineConfig({
     {
       command: 'npx tsx src/scripts/startE2eServer.ts',
       cwd: './server',
-      port: 5000,
+      url: 'http://127.0.0.1:5000/api/health',
       reuseExistingServer: !process.env.CI,
-      timeout: 60000,
+      timeout: 180000,
     },
     {
       command: 'npm run dev -- --port 5173 --host 127.0.0.1',
       cwd: './client',
-      port: 5173,
+      url: 'http://127.0.0.1:5173',
       reuseExistingServer: !process.env.CI,
-      timeout: 60000,
+      timeout: 120000,
     },
   ],
 });
