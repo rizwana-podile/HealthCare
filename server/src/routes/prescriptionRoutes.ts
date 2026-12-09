@@ -130,6 +130,57 @@ router.post(
 );
 
 router.get(
+  '/:id',
+  requireValidObjectId(),
+  asyncHandler(async (req, res) => {
+    const rx = await Prescription.findById(req.params.id)
+      .populate({ path: 'patientId', populate: { path: 'userId', select: 'firstName lastName email' } })
+      .populate({ path: 'doctorId', populate: { path: 'userId', select: 'firstName lastName' } })
+      .lean();
+    if (!rx) throw new NotFoundError('Prescription');
+
+    if (req.user!.role === ROLES.PATIENT) {
+      const self = await getPatientProfileForUser(req.user!.id);
+      if ((rx.patientId as any)._id.toString() !== self._id.toString()) {
+        throw new ForbiddenError('Access denied to prescription');
+      }
+    } else if (req.user!.role === ROLES.DOCTOR) {
+      const doc = await getDoctorProfileForUser(req.user!.id);
+      if ((rx.doctorId as any)._id.toString() !== doc._id.toString()) {
+        throw new ForbiddenError('Doctors can only access prescriptions they issued');
+      }
+    } else if (![...ADMIN_ROLES, ROLES.PHARMACIST, ROLES.NURSE].includes(req.user!.role)) {
+      throw new ForbiddenError('Role cannot access prescription details');
+    }
+
+    const items = await PrescriptionItem.find({ prescriptionId: rx._id }).lean();
+    return sendSuccess(res, { ...rx, items });
+  }),
+);
+
+router.patch(
+  '/:id/cancel',
+  authorize(ROLES.DOCTOR, ...ADMIN_ROLES),
+  requireValidObjectId(),
+  asyncHandler(async (req, res) => {
+    const rx = await Prescription.findById(req.params.id);
+    if (!rx) throw new NotFoundError('Prescription');
+    if (req.user!.role === ROLES.DOCTOR) {
+      const doc = await getDoctorProfileForUser(req.user!.id);
+      if (rx.doctorId.toString() !== doc._id.toString()) {
+        throw new ForbiddenError('Doctors may only cancel their own prescriptions');
+      }
+    }
+    if (rx.status === 'Dispensed') {
+      throw new ForbiddenError('Cannot cancel an already dispensed prescription');
+    }
+    rx.status = 'Cancelled';
+    await rx.save();
+    return sendSuccess(res, rx, 'Prescription cancelled');
+  }),
+);
+
+router.get(
   '/:id/pdf',
   requireValidObjectId(),
   asyncHandler(async (req, res) => {
@@ -144,6 +195,13 @@ router.get(
       if ((rx.patientId as any)._id.toString() !== self._id.toString()) {
         throw new ForbiddenError('Access denied to prescription PDF');
       }
+    } else if (req.user!.role === ROLES.DOCTOR) {
+      const doc = await getDoctorProfileForUser(req.user!.id);
+      if ((rx.doctorId as any)._id.toString() !== doc._id.toString()) {
+        throw new ForbiddenError('Doctors can only download PDFs for prescriptions they issued');
+      }
+    } else if (![...ADMIN_ROLES, ROLES.PHARMACIST, ROLES.NURSE].includes(req.user!.role)) {
+      throw new ForbiddenError('Role cannot download prescription PDFs');
     }
 
     const items = await PrescriptionItem.find({ prescriptionId: rx._id }).lean();

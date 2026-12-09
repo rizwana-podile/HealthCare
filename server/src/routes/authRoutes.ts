@@ -6,6 +6,7 @@ import {
   getSessionsAndHistory,
   login,
   logout,
+  logoutAll,
   refresh,
   register,
   resetPassword,
@@ -32,6 +33,7 @@ router.post('/register', authLimiter, validate({ body: registerSchema }), asyncH
 router.post('/login', authLimiter, validate({ body: loginSchema }), asyncHandler(login));
 router.post('/refresh', validate({ body: refreshTokenSchema }), asyncHandler(refresh));
 router.post('/logout', authenticate, asyncHandler(logout));
+router.post('/logout-all', authenticate, asyncHandler(logoutAll));
 router.get('/me', authenticate, asyncHandler(getMe));
 router.patch('/me', authenticate, validate({ body: updateProfileSchema }), asyncHandler(updateMyProfile));
 router.post('/change-password', authenticate, validate({ body: changePasswordSchema }), asyncHandler(changePassword));

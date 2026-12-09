@@ -134,6 +134,8 @@ router.get(
       if ((invoice.patientId as any)._id.toString() !== self._id.toString()) {
         throw new ForbiddenError('Access denied to invoice PDF');
       }
+    } else if (![...ADMIN_ROLES, ROLES.BILLING_STAFF, ROLES.RECEPTIONIST].includes(req.user!.role)) {
+      throw new ForbiddenError('Role cannot download billing invoice PDFs');
     }
 
     const patientUser = (invoice.patientId as any)?.userId;
@@ -313,6 +315,29 @@ router.post(
     });
 
     return sendSuccess(res, { payment, invoice }, 'Refund processed');
+  }),
+);
+
+router.patch(
+  '/invoices/:id/void',
+  authorize(...ADMIN_ROLES, ROLES.BILLING_STAFF),
+  requireValidObjectId(),
+  asyncHandler(async (req, res) => {
+    const invoice = await Invoice.findById(req.params.id);
+    if (!invoice) throw new NotFoundError('Invoice');
+    if (invoice.paidAmount > 0) {
+      throw new BadRequestError('Cannot void an invoice with verified payments; issue a refund instead');
+    }
+    invoice.status = 'Void';
+    invoice.balanceDue = 0;
+    await invoice.save();
+    await recordAuditLog({
+      req,
+      action: 'VOID_INVOICE',
+      resourceType: 'Invoice',
+      resourceId: invoice._id.toString(),
+    });
+    return sendSuccess(res, invoice, 'Invoice voided');
   }),
 );
 

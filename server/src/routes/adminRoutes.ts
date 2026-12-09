@@ -70,7 +70,7 @@ router.put(
     const settings = await HospitalSettings.findOneAndUpdate(
       { singletonKey: 'GLOBAL_SETTINGS' },
       { $set: { ...req.body, updatedBy: req.user!.id } },
-      { new: true, upsert: true },
+      { returnDocument: 'after', upsert: true },
     );
 
     await recordAuditLog({

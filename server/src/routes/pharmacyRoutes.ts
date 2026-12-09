@@ -80,6 +80,36 @@ router.post(
   }),
 );
 
+router.patch(
+  '/medicines/:id',
+  authorize(...ADMIN_ROLES, ROLES.PHARMACIST),
+  requireValidObjectId(),
+  asyncHandler(async (req, res) => {
+    const med = await Medicine.findByIdAndUpdate(
+      req.params.id,
+      { $set: req.body },
+      { returnDocument: 'after', runValidators: true },
+    );
+    if (!med) throw new NotFoundError('Medicine');
+    return sendSuccess(res, med, 'Medicine updated');
+  }),
+);
+
+router.delete(
+  '/medicines/:id',
+  authorize(...ADMIN_ROLES, ROLES.PHARMACIST),
+  requireValidObjectId(),
+  asyncHandler(async (req, res) => {
+    const med = await Medicine.findByIdAndUpdate(
+      req.params.id,
+      { $set: { isActive: false } },
+      { returnDocument: 'after' },
+    );
+    if (!med) throw new NotFoundError('Medicine');
+    return sendSuccess(res, med, 'Medicine safely deactivated');
+  }),
+);
+
 // Suppliers
 router.get(
   '/suppliers',
@@ -164,6 +194,33 @@ router.post(
     });
 
     return sendCreated(res, batch, 'Inventory batch recorded');
+  }),
+);
+
+router.patch(
+  '/inventory/:id',
+  authorize(...ADMIN_ROLES, ROLES.PHARMACIST),
+  requireValidObjectId(),
+  asyncHandler(async (req, res) => {
+    const batch = await Inventory.findById(req.params.id);
+    if (!batch) throw new NotFoundError('Inventory batch');
+    if (req.body.quantityAvailable !== undefined) {
+      batch.quantityAvailable = Math.max(0, Number(req.body.quantityAvailable));
+    }
+    if (req.body.sellingPrice !== undefined) batch.sellingPrice = Number(req.body.sellingPrice);
+    if (req.body.expiryDate) batch.expiryDate = new Date(req.body.expiryDate);
+
+    const med = await Medicine.findById(batch.medicineId);
+    batch.status =
+      batch.expiryDate <= new Date()
+        ? 'Expired'
+        : batch.quantityAvailable === 0
+          ? 'Depleted'
+          : med && batch.quantityAvailable <= med.reorderLevel
+            ? 'Low Stock'
+            : 'Available';
+    await batch.save();
+    return sendSuccess(res, batch, 'Inventory batch updated');
   }),
 );
 
