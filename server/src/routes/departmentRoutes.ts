@@ -10,7 +10,7 @@ import { Staff } from '../models/Staff.js';
 import { asyncHandler, sendCreated, sendSuccess } from '../utils/apiResponse.js';
 import { NotFoundError } from '../utils/errors.js';
 import { escapeRegex, parsePagination } from '../utils/pagination.js';
-import { departmentCreateSchema } from '../validators/domainValidators.js';
+import { departmentCreateSchema, departmentUpdateSchema } from '../validators/domainValidators.js';
 
 const router = Router();
 
@@ -89,10 +89,28 @@ router.patch(
   authenticate,
   authorize(...ADMIN_ROLES),
   requireValidObjectId(),
+  validate({ body: departmentUpdateSchema }),
   asyncHandler(async (req, res) => {
+    const allowedFields = [
+      'name',
+      'code',
+      'description',
+      'phone',
+      'location',
+      'operatingHours',
+      'headDoctorId',
+      'isActive',
+    ];
+    const updates: Record<string, unknown> = {};
+    for (const key of allowedFields) {
+      if (req.body[key] !== undefined) {
+        updates[key] = req.body[key];
+      }
+    }
+
     const dept = await Department.findByIdAndUpdate(
       req.params.id,
-      { $set: req.body },
+      { $set: updates },
       { returnDocument: 'after', runValidators: true },
     );
     if (!dept) throw new NotFoundError('Department');

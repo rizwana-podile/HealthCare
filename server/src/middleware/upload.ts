@@ -77,8 +77,22 @@ export function verifyUploadedFileSignature(filePath: string, mimeType: string):
       );
     }
     if (mimeType === 'text/plain') {
-      // Reject binary NUL bytes inside plain-text uploads
-      return !buffer.subarray(0, bytesRead).includes(0x00);
+      // Scan the entire file in chunks to reject NUL bytes or binary control characters beyond the first 16 bytes
+      const chunk = Buffer.alloc(4096);
+      let offset = 0;
+      while (true) {
+        const read = fs.readSync(fd, chunk, 0, chunk.length, offset);
+        if (read === 0) break;
+        for (let i = 0; i < read; i += 1) {
+          const b = chunk[i];
+          const isAllowedControl = b === 0x09 || b === 0x0a || b === 0x0d;
+          if (b === 0x00 || (b < 0x20 && !isAllowedControl) || b === 0x7f) {
+            return false;
+          }
+        }
+        offset += read;
+      }
+      return offset > 0;
     }
     return false;
   } finally {

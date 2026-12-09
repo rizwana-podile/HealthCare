@@ -147,7 +147,10 @@ export function AppointmentsPage({ telemedicineOnly = false }: { telemedicineOnl
           <div className="flex flex-wrap items-center gap-2">
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
             >
               <option value="">All Statuses</option>
