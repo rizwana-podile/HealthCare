@@ -31,7 +31,15 @@ export function AppointmentsPage({ telemedicineOnly = false }: { telemedicineOnl
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
+  const [rescheduleItem, setRescheduleItem] = useState<any>(null);
+  const [rescheduleForm, setRescheduleForm] = useState({
+    appointmentDate: '',
+    startTime: '',
+    endTime: '',
+  });
 
   const [form, setForm] = useState({
     patientId: '',
@@ -52,12 +60,14 @@ export function AppointmentsPage({ telemedicineOnly = false }: { telemedicineOnl
           params: {
             ...(statusFilter ? { status: statusFilter } : {}),
             ...(telemedicineOnly ? { type: 'telemedicine' } : {}),
-            limit: 50,
+            page,
+            limit: 20,
           },
         }),
         api.get('/doctors?limit=50'),
       ]);
       setAppointments(apptsRes.data.data || []);
+      setTotalPages(apptsRes.data.meta?.totalPages || 1);
       const docList = docsRes.data.data || [];
       setDoctors(docList);
       if (!form.doctorId && docList[0]) {
@@ -82,7 +92,7 @@ export function AppointmentsPage({ telemedicineOnly = false }: { telemedicineOnl
   useEffect(() => {
     loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter, telemedicineOnly]);
+  }, [statusFilter, telemedicineOnly, page]);
 
   const handleBook = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -100,6 +110,19 @@ export function AppointmentsPage({ telemedicineOnly = false }: { telemedicineOnl
     try {
       await api.patch(`/appointments/${id}/status`, { status });
       showToast(`Appointment updated to ${status}`, 'success');
+      loadData();
+    } catch (err) {
+      showToast(getApiErrorMessage(err), 'error');
+    }
+  };
+
+  const handleReschedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rescheduleItem) return;
+    try {
+      await api.patch(`/appointments/${rescheduleItem._id}/reschedule`, rescheduleForm);
+      showToast('Appointment rescheduled', 'success');
+      setRescheduleItem(null);
       loadData();
     } catch (err) {
       showToast(getApiErrorMessage(err), 'error');
@@ -193,6 +216,22 @@ export function AppointmentsPage({ telemedicineOnly = false }: { telemedicineOnl
                         <Video className="h-3.5 w-3.5" /> Join
                       </a>
                     )}
+                    {!['Completed', 'Cancelled'].includes(r.status) && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setRescheduleItem(r);
+                          setRescheduleForm({
+                            appointmentDate: r.appointmentDate,
+                            startTime: r.startTime,
+                            endTime: r.endTime,
+                          });
+                        }}
+                      >
+                        Reschedule
+                      </Button>
+                    )}
                     {user?.role === 'patient' ? (
                       r.status === 'Pending' || r.status === 'Confirmed' ? (
                         <Button size="sm" variant="outline" onClick={() => updateStatus(r._id, 'Cancelled')}>
@@ -216,7 +255,54 @@ export function AppointmentsPage({ telemedicineOnly = false }: { telemedicineOnl
             ]}
           />
         )}
+        {totalPages > 1 && (
+          <div className="mt-4 flex items-center justify-end gap-2 text-xs">
+            <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+              Previous
+            </Button>
+            <span className="text-slate-600">Page {page} of {totalPages}</span>
+            <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
+              Next
+            </Button>
+          </div>
+        )}
       </Card>
+
+      <Modal
+        open={Boolean(rescheduleItem)}
+        onClose={() => setRescheduleItem(null)}
+        title={`Reschedule ${rescheduleItem?.appointmentNumber || ''}`}
+      >
+        <form onSubmit={handleReschedule} className="space-y-3">
+          <Input
+            label="New Date"
+            type="date"
+            required
+            value={rescheduleForm.appointmentDate}
+            onChange={(e) => setRescheduleForm({ ...rescheduleForm, appointmentDate: e.target.value })}
+          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input
+              label="Start Time"
+              type="time"
+              required
+              value={rescheduleForm.startTime}
+              onChange={(e) => setRescheduleForm({ ...rescheduleForm, startTime: e.target.value })}
+            />
+            <Input
+              label="End Time"
+              type="time"
+              required
+              value={rescheduleForm.endTime}
+              onChange={(e) => setRescheduleForm({ ...rescheduleForm, endTime: e.target.value })}
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setRescheduleItem(null)}>Cancel</Button>
+            <Button type="submit">Save Schedule</Button>
+          </div>
+        </form>
+      </Modal>
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Schedule Appointment">
         <form onSubmit={handleBook} className="space-y-4">

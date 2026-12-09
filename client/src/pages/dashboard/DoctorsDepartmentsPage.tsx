@@ -64,6 +64,7 @@ export function DepartmentsPage() {
   const [departments, setDepartments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ name: '', code: '', location: '', description: '' });
 
   const loadDepartments = async () => {
@@ -83,10 +84,26 @@ export function DepartmentsPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.post('/departments', form);
-      showToast('Department created', 'success');
+      if (editingId) {
+        await api.patch(`/departments/${editingId}`, form);
+        showToast('Department updated', 'success');
+      } else {
+        await api.post('/departments', form);
+        showToast('Department created', 'success');
+      }
       setModalOpen(false);
+      setEditingId(null);
       setForm({ name: '', code: '', location: '', description: '' });
+      loadDepartments();
+    } catch (err) {
+      showToast(getApiErrorMessage(err), 'error');
+    }
+  };
+
+  const handleDeactivate = async (id: string) => {
+    try {
+      await api.delete(`/departments/${id}`);
+      showToast('Department safely deactivated', 'success');
       loadDepartments();
     } catch (err) {
       showToast(getApiErrorMessage(err), 'error');
@@ -102,7 +119,14 @@ export function DepartmentsPage() {
         title="Hospital Departments"
         actions={
           isAdmin && (
-            <Button size="sm" onClick={() => setModalOpen(true)}>
+            <Button
+              size="sm"
+              onClick={() => {
+                setEditingId(null);
+                setForm({ name: '', code: '', location: '', description: '' });
+                setModalOpen(true);
+              }}
+            >
               <Plus className="h-4 w-4" /> Add Department
             </Button>
           )
@@ -125,11 +149,42 @@ export function DepartmentsPage() {
             { key: 'name', header: 'Department', render: (r) => <span className="font-medium text-slate-900">{r.name}</span> },
             { key: 'location', header: 'Location', render: (r) => r.location || '-' },
             { key: 'hours', header: 'Operating Hours', render: (r) => r.operatingHours || '-' },
+            ...(isAdmin
+              ? [
+                  {
+                    key: 'act',
+                    header: 'Actions',
+                    render: (r: any) => (
+                      <div className="flex gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setEditingId(r._id);
+                            setForm({
+                              name: r.name,
+                              code: r.code,
+                              location: r.location || '',
+                              description: r.description || '',
+                            });
+                            setModalOpen(true);
+                          }}
+                        >
+                          Edit
+                        </Button>
+                        <Button size="sm" variant="danger" onClick={() => handleDeactivate(r._id)}>
+                          Deactivate
+                        </Button>
+                      </div>
+                    ),
+                  },
+                ]
+              : []),
           ]}
         />
       </Card>
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Create Department">
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editingId ? 'Edit Department' : 'Create Department'}>
         <form onSubmit={handleCreate} className="space-y-3">
           <Input label="Department Name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           <Input label="Code (e.g., CARD)" required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })} />
