@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { ADMIN_ROLES, ROLES } from '../constants/roles.js';
 import { recordAuditLog } from '../middleware/audit.js';
 import { authenticate, authorize } from '../middleware/auth.js';
-import { requireValidObjectId } from '../middleware/validate.js';
+import { requireValidObjectId, validate } from '../middleware/validate.js';
 import { Appointment } from '../models/Appointment.js';
 import { Invoice } from '../models/Invoice.js';
 import { LaboratoryOrder } from '../models/LaboratoryOrder.js';
@@ -13,11 +13,18 @@ import { Patient } from '../models/Patient.js';
 import { Payment } from '../models/Payment.js';
 import { Prescription } from '../models/Prescription.js';
 import { User } from '../models/User.js';
-import { ensurePatientAccess, getPatientProfileForUser } from '../services/accessScope.js';
+import {
+  ensurePatientChartReadAccess,
+  ensurePatientProfileWriteAccess,
+  getDoctorProfileForUser,
+  getPatientProfileForUser,
+  hasDoctorPatientRelationship,
+} from '../services/accessScope.js';
 import { asyncHandler, sendCreated, sendSuccess } from '../utils/apiResponse.js';
 import { generateCode } from '../utils/codeGenerator.js';
-import { ConflictError, NotFoundError } from '../utils/errors.js';
+import { ConflictError, ForbiddenError, NotFoundError } from '../utils/errors.js';
 import { parsePagination } from '../utils/pagination.js';
+import { patientUpdateSchema } from '../validators/domainValidators.js';
 
 const router = Router();
 router.use(authenticate);
@@ -122,12 +129,12 @@ router.post(
   }),
 );
 
-// Get full patient chart/overview (strictly ownership-enforced)
+// Get full patient chart/overview (strictly ownership & assignment enforced)
 router.get(
   '/:id',
   requireValidObjectId(),
   asyncHandler(async (req, res) => {
-    await ensurePatientAccess(req.user!, String(req.params.id));
+    await ensurePatientChartReadAccess(req.user!, String(req.params.id));
 
     const patient = await Patient.findById(req.params.id).populate(
       'userId',
@@ -176,12 +183,14 @@ router.get(
   }),
 );
 
-// Update patient profile (Patient can update own profile; Admin/Receptionist/Nurse can update)
+// Update patient profile (only Patient self, Receptionist, Nurse, or Admins; lab/pharmacy/billing denied)
 router.patch(
   '/:id',
+  authorize(...ADMIN_ROLES, ROLES.RECEPTIONIST, ROLES.NURSE, ROLES.PATIENT),
   requireValidObjectId(),
+  validate({ body: patientUpdateSchema }),
   asyncHandler(async (req, res) => {
-    await ensurePatientAccess(req.user!, String(req.params.id));
+    await ensurePatientProfileWriteAccess(req.user!, String(req.params.id));
     const patient = await Patient.findById(req.params.id);
     if (!patient) throw new NotFoundError('Patient');
 
@@ -213,10 +222,17 @@ router.put(
   authorize(...ADMIN_ROLES, ROLES.DOCTOR, ROLES.NURSE, ROLES.PATIENT),
   requireValidObjectId(),
   asyncHandler(async (req, res) => {
+    const patientId = String(req.params.id);
     if (req.user!.role === ROLES.PATIENT) {
       const self = await getPatientProfileForUser(req.user!.id);
-      if (self._id.toString() !== String(req.params.id)) {
-        await ensurePatientAccess(req.user!, String(req.params.id));
+      if (self._id.toString() !== patientId) {
+        throw new ForbiddenError('Patients can only update their own medical history');
+      }
+    } else if (req.user!.role === ROLES.DOCTOR) {
+      const doc = await getDoctorProfileForUser(req.user!.id);
+      const assigned = await hasDoctorPatientRelationship(doc._id.toString(), patientId);
+      if (!assigned) {
+        throw new ForbiddenError('Doctors can only update medical history for assigned patients');
       }
     }
 

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { ADMIN_ROLES, ROLES } from '../constants/roles.js';
 import { recordAuditLog } from '../middleware/audit.js';
 import { authenticate, authorize } from '../middleware/auth.js';
-import { requireValidObjectId } from '../middleware/validate.js';
+import { requireValidObjectId, validate } from '../middleware/validate.js';
 import { Inventory } from '../models/Inventory.js';
 import { Medicine } from '../models/Medicine.js';
 import { Prescription } from '../models/Prescription.js';
@@ -11,8 +11,9 @@ import { Supplier } from '../models/Supplier.js';
 import { User } from '../models/User.js';
 import { createNotification } from '../services/notificationService.js';
 import { asyncHandler, sendCreated, sendSuccess } from '../utils/apiResponse.js';
-import { BadRequestError, NotFoundError } from '../utils/errors.js';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../utils/errors.js';
 import { escapeRegex, parsePagination } from '../utils/pagination.js';
+import { medicineUpdateSchema } from '../validators/domainValidators.js';
 
 const router = Router();
 router.use(authenticate);
@@ -84,10 +85,36 @@ router.patch(
   '/medicines/:id',
   authorize(...ADMIN_ROLES, ROLES.PHARMACIST),
   requireValidObjectId(),
+  validate({ body: medicineUpdateSchema }),
   asyncHandler(async (req, res) => {
+    if (req.body.isActive !== undefined && !ADMIN_ROLES.includes(req.user!.role)) {
+      throw new ForbiddenError('Only administrators can change medicine activation status via PATCH');
+    }
+
+    const allowedFields = [
+      'medicineCode',
+      'name',
+      'genericName',
+      'category',
+      'dosageForm',
+      'strength',
+      'manufacturer',
+      'unitPrice',
+      'reorderLevel',
+      'requiresPrescription',
+      ...(ADMIN_ROLES.includes(req.user!.role) ? ['isActive'] : []),
+    ];
+
+    const updates: Record<string, unknown> = {};
+    for (const key of allowedFields) {
+      if (req.body[key] !== undefined) {
+        updates[key] = req.body[key];
+      }
+    }
+
     const med = await Medicine.findByIdAndUpdate(
       req.params.id,
-      { $set: req.body },
+      { $set: updates },
       { returnDocument: 'after', runValidators: true },
     );
     if (!med) throw new NotFoundError('Medicine');

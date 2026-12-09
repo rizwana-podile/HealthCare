@@ -15,6 +15,80 @@ export const departmentCreateSchema = z.object({
   headDoctorId: z.string().optional(),
 });
 
+export const departmentUpdateSchema = departmentCreateSchema
+  .partial()
+  .extend({
+    isActive: z.boolean().optional(),
+  })
+  .strict();
+
+export const patientUpdateSchema = z
+  .object({
+    firstName: z.string().min(2).max(60).optional(),
+    lastName: z.string().min(1).max(60).optional(),
+    phone: z.string().min(6).max(25).optional(),
+    dateOfBirth: z.string().optional(),
+    gender: z.enum(['Male', 'Female', 'Other', 'Prefer not to say']).optional(),
+    bloodGroup: z
+      .enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'Unknown'])
+      .optional(),
+    address: z
+      .object({
+        street: z.string().max(200).optional(),
+        city: z.string().max(100).optional(),
+        state: z.string().max(100).optional(),
+        postalCode: z.string().max(30).optional(),
+        country: z.string().max(100).optional(),
+      })
+      .optional(),
+    emergencyContact: z
+      .object({
+        name: z.string().max(100).optional(),
+        relationship: z.string().max(60).optional(),
+        phone: z.string().max(30).optional(),
+      })
+      .optional(),
+    insuranceInfo: z
+      .object({
+        provider: z.string().max(120).optional(),
+        policyNumber: z.string().max(80).optional(),
+        validUntil: z.string().optional(),
+      })
+      .optional(),
+  })
+  .strict();
+
+export const labTestUpdateSchema = z
+  .object({
+    testCode: z.string().min(2).max(30).optional(),
+    name: z.string().min(2).max(120).optional(),
+    category: z.string().min(2).max(80).optional(),
+    sampleType: z.string().min(2).max(80).optional(),
+    normalRange: z.string().min(1).max(120).optional(),
+    unit: z.string().max(40).optional(),
+    price: z.number().min(0).optional(),
+    turnaroundHours: z.number().int().min(1).max(720).optional(),
+    description: z.string().max(1000).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict();
+
+export const medicineUpdateSchema = z
+  .object({
+    medicineCode: z.string().min(2).max(30).optional(),
+    name: z.string().min(2).max(150).optional(),
+    genericName: z.string().min(2).max(150).optional(),
+    category: z.string().min(2).max(80).optional(),
+    dosageForm: z.string().min(2).max(60).optional(),
+    strength: z.string().min(1).max(60).optional(),
+    manufacturer: z.string().max(120).optional(),
+    unitPrice: z.number().min(0).optional(),
+    reorderLevel: z.number().int().min(0).optional(),
+    requiresPrescription: z.boolean().optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict();
+
 export const appointmentCreateSchema = z.object({
   patientId: z.string().optional(),
   doctorId: z.string().min(1, 'Doctor is required'),

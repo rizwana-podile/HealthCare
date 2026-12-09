@@ -7,7 +7,11 @@ import { LaboratoryOrder } from '../models/LaboratoryOrder.js';
 import { LaboratoryResult } from '../models/LaboratoryResult.js';
 import { LaboratoryTest } from '../models/LaboratoryTest.js';
 import { Patient } from '../models/Patient.js';
-import { getDoctorProfileForUser, getPatientProfileForUser } from '../services/accessScope.js';
+import {
+  getDoctorProfileForUser,
+  getPatientProfileForUser,
+  hasDoctorPatientRelationship,
+} from '../services/accessScope.js';
 import { createNotification } from '../services/notificationService.js';
 import { streamPdfDocument } from '../services/pdfService.js';
 import { asyncHandler, sendCreated, sendSuccess } from '../utils/apiResponse.js';
@@ -18,6 +22,7 @@ import {
   labOrderCreateSchema,
   labOrderStatusSchema,
   labResultCreateSchema,
+  labTestUpdateSchema,
 } from '../validators/domainValidators.js';
 
 const router = Router();
@@ -45,10 +50,35 @@ router.patch(
   '/tests/:id',
   authorize(...ADMIN_ROLES, ROLES.LAB_TECH),
   requireValidObjectId(),
+  validate({ body: labTestUpdateSchema }),
   asyncHandler(async (req, res) => {
+    if (req.body.isActive !== undefined && !ADMIN_ROLES.includes(req.user!.role)) {
+      throw new ForbiddenError('Only administrators can activate or deactivate laboratory tests');
+    }
+
+    const allowedFields = [
+      'testCode',
+      'name',
+      'category',
+      'sampleType',
+      'normalRange',
+      'unit',
+      'price',
+      'turnaroundHours',
+      'description',
+      ...(ADMIN_ROLES.includes(req.user!.role) ? ['isActive'] : []),
+    ];
+
+    const updates: Record<string, unknown> = {};
+    for (const key of allowedFields) {
+      if (req.body[key] !== undefined) {
+        updates[key] = req.body[key];
+      }
+    }
+
     const test = await LaboratoryTest.findByIdAndUpdate(
       req.params.id,
-      { $set: req.body },
+      { $set: updates },
       { returnDocument: 'after', runValidators: true },
     );
     if (!test) throw new NotFoundError('Laboratory test');
@@ -247,8 +277,15 @@ router.get(
       }
     } else if (req.user!.role === ROLES.DOCTOR) {
       const doc = await getDoctorProfileForUser(req.user!.id);
-      if (order.doctorId && order.doctorId.toString() !== doc._id.toString()) {
-        throw new ForbiddenError('Doctors can only download lab reports for their own orders');
+      const isOrderDoctor = Boolean(order.doctorId && order.doctorId.toString() === doc._id.toString());
+      const hasCareRel = await hasDoctorPatientRelationship(
+        doc._id.toString(),
+        (order.patientId as any)._id.toString(),
+      );
+      if (!isOrderDoctor && !hasCareRel) {
+        throw new ForbiddenError(
+          'Doctors can only download lab reports for their own orders or assigned patients',
+        );
       }
     } else if (![...ADMIN_ROLES, ROLES.LAB_TECH, ROLES.NURSE].includes(req.user!.role)) {
       throw new ForbiddenError('Role cannot download laboratory reports');
